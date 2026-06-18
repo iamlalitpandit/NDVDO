@@ -1,0 +1,9 @@
+metric,conservative,base,optimistic,notes
+blended_CAC_usd,1.20,0.70,0.35,"WhatsApp/Telegram + organic share lower CAC vs paid"
+organic_share_pct,30,45,60,"shareable explainers + referral drive organic"
+D30_retention_pct,12,20,30,"finite brief + story-so-far + entity follow"
+avg_sessions_per_day,1.8,3.0,4.0,target 3+ (three ritual moments)
+ad_ARPU_monthly_usd,0.08,0.15,0.30,"in-feed video ads + sponsored explainers"
+avg_user_lifetime_months,4,9,18,driven by retention
+LTV_usd,0.32,1.35,5.40,ARPU x lifetime
+LTV_to_CAC_ratio,0.27,1.93,15.43,">3 is healthy; consumer-ad-only is fragile early"

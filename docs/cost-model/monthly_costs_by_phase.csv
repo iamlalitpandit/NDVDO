@@ -1,0 +1,5 @@
+phase,timeline,languages,stories_per_day,renders_per_story,renders_per_day,cost_per_render_usd,monthly_render_cost_usd,fixed_infra_usd,total_monthly_usd,notes
+MVP,0-3 mo,2,30,4,120,0.52,1872,18000,19872,"API-heavy; small team infra baseline"
+Phase 1,6 mo,5,80,8,640,0.45,8640,75000,83640,"more langs/platforms; A/B + reco infra"
+Phase 2,12 mo,10,200,12,2400,0.30,21600,220000,241600,"begin self-hosting; multi-region; B2B pilot"
+Phase 3,24 mo,15,500,16,8000,0.14,33600,600000,633600,"optimized owned GPU; global scale; SLA"

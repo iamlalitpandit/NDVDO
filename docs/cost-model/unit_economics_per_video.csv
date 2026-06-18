@@ -1,0 +1,10 @@
+cost_component,api_phase_usd,optimized_phase_usd,notes
+LLM script generation (per language),0.020,0.004,"~1.5-3k tokens; API early, distilled/self-hosted open model later"
+LLM transcreation (additional langs avg),0.015,0.003,regenerate idiomatically per language (not literal translation)
+TTS voiceover (~1.5 min),0.250,0.030,"managed neural TTS early; NVIDIA Riva self-hosted later"
+ASR on source media (amortized),0.010,0.003,only when source video/audio present
+GPU video render (~90s vertical),0.060,0.020,"managed render early; batched TensorRT/NVENC on owned GPU later"
+Storage + CDN (per video lifetime),0.015,0.010,object storage + delivery
+Editorial review (amortized per video),0.120,0.060,"human-in-loop only for med/high risk; editor reviews many/hour"
+Pipeline/compute overhead,0.030,0.010,orchestration, queues, enrichment inference
+TOTAL_PER_VIDEO,0.520,0.140,"single language+platform render; see per_story note"

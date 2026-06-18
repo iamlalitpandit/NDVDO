@@ -1,0 +1,666 @@
+openapi: 3.1.0
+info:
+  title: 2 Min News / NDVDO API
+  version: 0.1.0
+  description: >
+    API contracts for the AI Newsroom OS (internal/B2B) and the consumer app BFF.
+    Everything operates on the canonical Story Object (see docs/schema/STORY_OBJECT.md).
+    Renders are derived from Story Objects; corrections re-render downstream outputs.
+  contact:
+    name: Neelverse Studios
+servers:
+  - url: https://api.2minnews.dev/v1
+    description: Newsroom OS (internal / B2B)
+  - url: https://app-api.2minnews.dev/app/v1
+    description: Consumer app BFF
+
+tags:
+  - name: ingestion
+  - name: stories
+  - name: editorial
+  - name: renders
+  - name: distribution
+  - name: sources
+  - name: analytics
+  - name: app
+
+security:
+  - bearerAuth: []
+
+paths:
+  # ----------------------------- INGESTION -----------------------------
+  /ingest/events:
+    post:
+      tags: [ingestion]
+      summary: Push a raw event from a connector
+      operationId: ingestEvent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RawEvent' }
+      responses:
+        '202':
+          description: Accepted for processing
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ingest_id: { type: string, format: uuid }
+                  dedup_hash: { type: string }
+                  duplicate_of: { type: [string, "null"], format: uuid }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  # ----------------------------- STORIES -----------------------------
+  /stories:
+    get:
+      tags: [stories]
+      summary: List/search story objects
+      operationId: listStories
+      parameters:
+        - { in: query, name: status, schema: { $ref: '#/components/schemas/StoryStatus' } }
+        - { in: query, name: risk_tier, schema: { $ref: '#/components/schemas/RiskTier' } }
+        - { in: query, name: category, schema: { type: string } }
+        - { in: query, name: q, schema: { type: string } }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/StoryObject' } }
+                  next_cursor: { type: [string, "null"] }
+  /stories/{story_id}:
+    parameters:
+      - { $ref: '#/components/parameters/StoryId' }
+    get:
+      tags: [stories]
+      summary: Fetch a Story Object
+      operationId: getStory
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/StoryObject' } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [stories]
+      summary: Editorial edit (canonical fields, claims). Triggers re-render if published.
+      operationId: patchStory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StoryPatch' }
+      responses:
+        '200':
+          description: Updated
+          content: { application/json: { schema: { $ref: '#/components/schemas/StoryObject' } } }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ----------------------------- EDITORIAL -----------------------------
+  /editorial/queue:
+    get:
+      tags: [editorial]
+      summary: Review queue filtered by risk/topic
+      operationId: getReviewQueue
+      parameters:
+        - { in: query, name: risk_tier, schema: { $ref: '#/components/schemas/RiskTier' } }
+        - { in: query, name: category, schema: { type: string } }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/StoryObject' }
+  /stories/{story_id}/review:
+    parameters:
+      - { $ref: '#/components/parameters/StoryId' }
+    post:
+      tags: [editorial]
+      summary: Approve / reject / request changes
+      operationId: reviewStory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approve, reject, request_changes] }
+                note: { type: string }
+                editor_id: { type: string }
+      responses:
+        '200':
+          description: Decision recorded
+          content: { application/json: { schema: { $ref: '#/components/schemas/StoryObject' } } }
+  /stories/{story_id}/corrections:
+    parameters:
+      - { $ref: '#/components/parameters/StoryId' }
+    post:
+      tags: [editorial]
+      summary: Issue a correction. Flags/re-renders affected renders; appends to public log.
+      operationId: correctStory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Correction' }
+      responses:
+        '202': { description: Correction queued; re-render triggered }
+
+  # ----------------------------- RENDERS -----------------------------
+  /stories/{story_id}/renders:
+    parameters:
+      - { $ref: '#/components/parameters/StoryId' }
+    post:
+      tags: [renders]
+      summary: Request one or more renders (language x platform)
+      operationId: createRenders
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targets]
+              properties:
+                targets:
+                  type: array
+                  items:
+                    type: object
+                    required: [language, platform]
+                    properties:
+                      language: { type: string, description: BCP-47 }
+                      platform: { $ref: '#/components/schemas/Platform' }
+                      aspect_ratio: { type: string, enum: ['9:16','1:1','16:9','4:5'] }
+                      voice_id: { type: string }
+      responses:
+        '202':
+          description: Renders queued
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Render' }
+  /stories/{story_id}/renders/{render_id}:
+    parameters:
+      - { $ref: '#/components/parameters/StoryId' }
+      - { in: path, name: render_id, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [renders]
+      summary: Get render status/result
+      operationId: getRender
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/Render' } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ----------------------------- DISTRIBUTION -----------------------------
+  /distribution/publish:
+    post:
+      tags: [distribution]
+      summary: Publish ready render(s) to platform(s)
+      operationId: publishRenders
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [render_ids, platforms]
+              properties:
+                render_ids: { type: array, items: { type: string, format: uuid } }
+                platforms: { type: array, items: { $ref: '#/components/schemas/Platform' } }
+                schedule_at: { type: [string, "null"], format: date-time }
+      responses:
+        '202': { description: Publish jobs queued }
+
+  # ----------------------------- SOURCES -----------------------------
+  /sources/{source_id}/score:
+    parameters:
+      - { in: path, name: source_id, required: true, schema: { type: string } }
+    post:
+      tags: [sources]
+      summary: Adjust/learn source confidence
+      operationId: scoreSource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [delta, reason]
+              properties:
+                delta: { type: number, description: "Signed change to confidence_score" }
+                reason: { type: string }
+      responses:
+        '200': { description: Updated }
+
+  # ----------------------------- ANALYTICS -----------------------------
+  /analytics/stories/{story_id}:
+    parameters:
+      - { $ref: '#/components/parameters/StoryId' }
+    get:
+      tags: [analytics]
+      summary: Per-render engagement for a story
+      operationId: getStoryAnalytics
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  renders:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        render_id: { type: string, format: uuid }
+                        language: { type: string }
+                        views: { type: integer }
+                        completion_rate: { type: number }
+                        avg_watch_s: { type: number }
+                        dropoff_curve:
+                          type: array
+                          items: { type: object, properties: { position_s: { type: integer }, retained: { type: number } } }
+
+  # ============================ CONSUMER APP BFF ============================
+  /app/v1/onboarding:
+    servers: [ { url: https://app-api.2minnews.dev } ]
+    post:
+      tags: [app]
+      summary: Save onboarding prefs (languages, topics, geo)
+      operationId: appOnboarding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [languages, topics]
+              properties:
+                languages: { type: array, items: { type: string } }
+                topics: { type: array, items: { type: string } }
+                geo: { type: object, properties: { country: {type: string}, city: {type: string} } }
+      responses:
+        '200': { description: Saved }
+
+  /app/v1/feed/brief:
+    servers: [ { url: https://app-api.2minnews.dev } ]
+    get:
+      tags: [app]
+      summary: Finite, ranked daily brief (ends — drives daily return)
+      operationId: appBrief
+      parameters:
+        - { in: query, name: language, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  brief_id: { type: string }
+                  generated_at: { type: string, format: date-time }
+                  total: { type: integer }
+                  items: { type: array, items: { $ref: '#/components/schemas/FeedCard' } }
+
+  /app/v1/feed/explore:
+    servers: [ { url: https://app-api.2minnews.dev } ]
+    get:
+      tags: [app]
+      summary: Optional infinite explore feed
+      operationId: appExplore
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { in: query, name: language, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/FeedCard' } }
+                  next_cursor: { type: [string, "null"] }
+
+  /app/v1/breaking:
+    servers: [ { url: https://app-api.2minnews.dev } ]
+    get:
+      tags: [app]
+      summary: Breaking stories with live verification status
+      operationId: appBreaking
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  allOf:
+                    - { $ref: '#/components/schemas/FeedCard' }
+                    - type: object
+                      properties:
+                        verification_status: { type: string, enum: [developing, partially_verified, verified] }
+
+  /app/v1/follow:
+    servers: [ { url: https://app-api.2minnews.dev } ]
+    post:
+      tags: [app]
+      summary: Follow a topic or entity
+      operationId: appFollow
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, value]
+              properties:
+                type: { type: string, enum: [topic, entity] }
+                value: { type: string, description: "topic name or entity id (kg:Q123)" }
+      responses:
+        '200': { description: Followed }
+
+  /app/v1/story/{story_id}/timeline:
+    servers: [ { url: https://app-api.2minnews.dev } ]
+    parameters:
+      - { $ref: '#/components/parameters/StoryId' }
+    get:
+      tags: [app]
+      summary: 'Story so far timeline (catch up in 2 minutes)'
+      operationId: appTimeline
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  story_id: { type: string, format: uuid }
+                  headline: { type: string }
+                  timeline:
+                    type: array
+                    items: { type: object, properties: { ts: { type: string, format: date-time }, event: { type: string } } }
+
+  /app/v1/search:
+    servers: [ { url: https://app-api.2minnews.dev } ]
+    get:
+      tags: [app]
+      summary: Search by topic/entity
+      operationId: appSearch
+      parameters:
+        - { in: query, name: q, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/FeedCard' } }
+
+  /app/v1/events:
+    servers: [ { url: https://app-api.2minnews.dev } ]
+    post:
+      tags: [app, analytics]
+      summary: Client engagement events (per-second drop-off feeds the moat)
+      operationId: appEvents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: '#/components/schemas/EngagementEvent' }
+      responses:
+        '202': { description: Accepted }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+
+  parameters:
+    StoryId:
+      in: path
+      name: story_id
+      required: true
+      schema: { type: string, format: uuid }
+    Limit:
+      in: query
+      name: limit
+      schema: { type: integer, default: 20, maximum: 100 }
+    Cursor:
+      in: query
+      name: cursor
+      schema: { type: string }
+
+  responses:
+    BadRequest:
+      description: Bad request
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Not found
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Conflict:
+      description: Version conflict
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        code: { type: string }
+        message: { type: string }
+
+    StoryStatus:
+      type: string
+      enum: [draft, in_review, approved, published, corrected, retracted]
+    RiskTier:
+      type: string
+      enum: [low, medium, high]
+    Platform:
+      type: string
+      enum: [app, web, shorts, reels, x, whatsapp, telegram, ott]
+
+    RawEvent:
+      type: object
+      required: [source, payload, fetched_at]
+      properties:
+        source:
+          type: object
+          required: [source_id, type]
+          properties:
+            source_id: { type: string }
+            name: { type: string }
+            type: { type: string, enum: [rss, newswire, reporter, social, gov, press_release, dataset] }
+            url: { type: string, format: uri }
+            original_language: { type: string }
+        payload:
+          type: object
+          description: Raw normalized content (title, body, media refs)
+          properties:
+            title: { type: string }
+            body: { type: string }
+            media: { type: array, items: { type: string, format: uri } }
+        geo: { type: object }
+        fetched_at: { type: string, format: date-time }
+
+    StoryObject:
+      type: object
+      description: See docs/schema/STORY_OBJECT.md for the full JSON Schema and invariants.
+      required: [story_id, status, risk_tier, created_at, updated_at, canonical, sources, provenance]
+      properties:
+        story_id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/StoryStatus' }
+        risk_tier: { $ref: '#/components/schemas/RiskTier' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        dedup_hash: { type: string }
+        tenant_id: { type: [string, "null"] }
+        canonical: { $ref: '#/components/schemas/Canonical' }
+        entities: { type: array, items: { $ref: '#/components/schemas/Entity' } }
+        claims: { type: array, items: { $ref: '#/components/schemas/Claim' } }
+        sources: { type: array, items: { $ref: '#/components/schemas/Source' } }
+        sentiment: { type: object }
+        provenance: { $ref: '#/components/schemas/Provenance' }
+        ranking: { type: object }
+        renders: { type: array, items: { $ref: '#/components/schemas/Render' } }
+        corrections: { type: array, items: { $ref: '#/components/schemas/Correction' } }
+
+    Canonical:
+      type: object
+      required: [headline, category]
+      properties:
+        headline: { type: string }
+        summary: { type: string }
+        category: { type: array, items: { type: string } }
+        geo: { type: object }
+        timeline:
+          type: array
+          items: { type: object, properties: { ts: { type: string, format: date-time }, event: { type: string } } }
+
+    Entity:
+      type: object
+      required: [id, type, name]
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [person, org, place, law, ticker, event, product] }
+        name: { type: string }
+        role: { type: string }
+        salience: { type: number }
+
+    Claim:
+      type: object
+      required: [claim_id, text, confidence, status]
+      properties:
+        claim_id: { type: string, format: uuid }
+        text: { type: string }
+        confidence: { type: number }
+        impact: { type: string, enum: [low, medium, high] }
+        status: { type: string, enum: [unverified, verified, disputed, false] }
+        evidence:
+          type: array
+          items: { type: object, properties: { source_id: { type: string }, url: { type: string }, note: { type: string } } }
+        checked_by: { type: [string, "null"] }
+
+    Source:
+      type: object
+      required: [source_id, name, ingested_at]
+      properties:
+        source_id: { type: string }
+        name: { type: string }
+        url: { type: string, format: uri }
+        type: { type: string }
+        original_language: { type: string }
+        confidence_score: { type: number }
+        ingested_at: { type: string, format: date-time }
+
+    Provenance:
+      type: object
+      required: [ingest_chain]
+      properties:
+        ingest_chain:
+          type: array
+          items:
+            type: object
+            required: [stage, ts, actor]
+            properties:
+              stage: { type: string, enum: [ingest, enrich, review, render, publish, correct] }
+              ts: { type: string, format: date-time }
+              actor: { type: string }
+              note: { type: string }
+        ai_generated_assets:
+          type: array
+          items:
+            type: object
+            properties:
+              asset_id: { type: string }
+              type: { type: string, enum: [voice, visual, script, subtitle, avatar] }
+              model: { type: string }
+              labeled: { type: boolean }
+
+    Render:
+      type: object
+      required: [render_id, language, platform, state]
+      properties:
+        render_id: { type: string, format: uuid }
+        language: { type: string }
+        platform: { $ref: '#/components/schemas/Platform' }
+        aspect_ratio: { type: string, enum: ['9:16','1:1','16:9','4:5'] }
+        script_id: { type: string }
+        voice_id: { type: string }
+        video_url: { type: string, format: uri }
+        subtitle_url: { type: string, format: uri }
+        duration_s: { type: number }
+        content_credentials: { type: string }
+        state: { type: string, enum: [queued, rendering, ready, published, flagged, failed] }
+        published_at: { type: string, format: date-time }
+
+    Correction:
+      type: object
+      required: [reason, by]
+      properties:
+        claim_id: { type: string }
+        old: { type: string }
+        new: { type: string }
+        reason: { type: string }
+        by: { type: string }
+        ts: { type: string, format: date-time }
+
+    StoryPatch:
+      type: object
+      properties:
+        canonical: { $ref: '#/components/schemas/Canonical' }
+        claims: { type: array, items: { $ref: '#/components/schemas/Claim' } }
+        risk_tier: { $ref: '#/components/schemas/RiskTier' }
+        expected_updated_at:
+          type: string
+          format: date-time
+          description: Optimistic concurrency guard; 409 if stale.
+
+    FeedCard:
+      type: object
+      properties:
+        story_id: { type: string, format: uuid }
+        render_id: { type: string, format: uuid }
+        headline: { type: string }
+        category: { type: array, items: { type: string } }
+        language: { type: string }
+        video_url: { type: string, format: uri }
+        subtitle_url: { type: string, format: uri }
+        duration_s: { type: number }
+        is_breaking: { type: boolean }
+        published_at: { type: string, format: date-time }
+
+    EngagementEvent:
+      type: object
+      required: [event, render_id, story_id, ts]
+      properties:
+        event: { type: string, enum: [view_start, view_progress, view_complete, swipe, share, follow] }
+        user_id: { type: string }
+        render_id: { type: string, format: uuid }
+        story_id: { type: string, format: uuid }
+        language: { type: string }
+        position_s: { type: integer }
+        duration_s: { type: integer }
+        session_id: { type: string }
+        ts: { type: string, format: date-time }
+        context: { type: object }

@@ -18,6 +18,18 @@ Store news as a language-agnostic, format-agnostic **Story Object**. Every video
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layered system, Story Object data model, services, data flow |
 | [docs/TECHNICAL_PLAN.md](docs/TECHNICAL_PLAN.md) | Tech stack, AI/ML stack, APIs, data stores, cost model, build-vs-buy |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | MVP / 6 / 12 / 24-month plans — features, team, infra, costs, risks |
+| [docs/schema/STORY_OBJECT.md](docs/schema/STORY_OBJECT.md) | Story Object JSON Schema, invariants, ER diagram, storage mapping |
+| [docs/api/openapi.yaml](docs/api/openapi.yaml) | OpenAPI 3.1 contracts — Newsroom OS + consumer app BFF |
+| [docs/NVIDIA_INCEPTION.md](docs/NVIDIA_INCEPTION.md) | NVIDIA Inception positioning + 1-page infrastructure pitch |
+| [docs/cost-model/](docs/cost-model/README.md) | Unit economics: cost/video, GPU spend, CAC/LTV, B2B pricing (CSVs) |
+| [docs/APP_WIREFLOW.md](docs/APP_WIREFLOW.md) | Consumer app wireflow: onboarding → brief → breaking → story-so-far |
+
+## MVP code scaffold
+Runnable pipeline skeleton (ingestion → enrichment → editorial → script → render → publish) with a FastAPI gateway and an end-to-end demo. See [mvp/README.md](mvp/README.md).
+```bash
+cd mvp && python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt && python demo.py
+```
 
 ## System at a glance
 ```
