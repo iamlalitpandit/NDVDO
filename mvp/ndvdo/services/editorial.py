@@ -76,3 +76,42 @@ async def approve(story_id: str, editor_id: str) -> bool:
     store.upsert(story)
     await bus.publish(TOPIC_STORY_APPROVED, {"story_id": story_id})
     return True
+
+
+
+async def correct(story_id: str, correction) -> bool:
+    """Issue a correction (Story Object invariant #1).
+
+    Appends to the public correction log, applies the claim change, flags all
+    affected renders, and triggers a re-render via the approved topic so the
+    pipeline regenerates downstream outputs.
+    """
+    from ..bus import TOPIC_STORY_APPROVED, bus
+    from ..models import Correction, RenderState, StoryStatus
+
+    story = store.get(story_id)
+    if not story:
+        return False
+
+    corr = correction if isinstance(correction, Correction) else Correction(**correction)
+    story.corrections.append(corr)
+
+    # Apply the corrected claim text if it targets a specific claim.
+    if corr.claim_id:
+        for c in story.claims:
+            if c.claim_id == corr.claim_id and corr.new:
+                c.text = corr.new
+                c.checked_by = corr.by
+
+    # Flag every published/ready render so nothing stale stays live.
+    for r in story.renders:
+        if r.state in {RenderState.published, RenderState.ready}:
+            r.state = RenderState.flagged
+
+    story.status = StoryStatus.corrected
+    story.log("correct", actor=corr.by, note=corr.reason)
+    store.upsert(story)
+
+    # Re-enter the pipeline at the approved stage -> re-script -> re-render -> publish.
+    await bus.publish(TOPIC_STORY_APPROVED, {"story_id": story.story_id})
+    return True

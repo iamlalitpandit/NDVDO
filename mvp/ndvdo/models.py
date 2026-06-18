@@ -138,6 +138,15 @@ class Render(BaseModel):
     published_at: Optional[datetime] = None
 
 
+class Correction(BaseModel):
+    ts: datetime = Field(default_factory=_now)
+    claim_id: Optional[str] = None
+    old: Optional[str] = None
+    new: Optional[str] = None
+    reason: str
+    by: str
+
+
 class StoryObject(BaseModel):
     story_id: str = Field(default_factory=_uuid)
     status: StoryStatus = StoryStatus.draft
@@ -154,6 +163,7 @@ class StoryObject(BaseModel):
     provenance: Provenance = Field(default_factory=Provenance)
     ranking: Ranking = Field(default_factory=Ranking)
     renders: list[Render] = Field(default_factory=list)
+    corrections: list[Correction] = Field(default_factory=list)
 
     def touch(self) -> None:
         self.updated_at = _now()
