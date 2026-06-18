@@ -1,2 +1,27 @@
-# NDVDO
-News Darpan Video Pipeline
+# NDVDO — 2 Min News
+
+**News Darpan Video Pipeline** — an AI-powered newsroom operating system that turns any event into verified, multilingual, short-form video, with a consumer app ("2 Min News") as the showcase and data flywheel.
+
+> **Positioning:** This is AI media *infrastructure*, not a news company. The consumer app proves the engine and generates a proprietary engagement + provenance dataset (the moat); the **Newsroom OS** (B2B SaaS + API/white-label) is the venture-scale business.
+
+## Core principle
+Store news as a language-agnostic, format-agnostic **Story Object**. Every video, post, language, and platform output is a *render* of a Story Object.
+
+## North Star metric
+**Video completion rate** (by language and topic). Generating content is easy; making people watch and return is the whole game.
+
+## Planning Docs
+
+| Doc | Purpose |
+|---|---|
+| [docs/PRD.md](docs/PRD.md) | Product vision, personas, scope, features, requirements, success metrics |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layered system, Story Object data model, services, data flow |
+| [docs/TECHNICAL_PLAN.md](docs/TECHNICAL_PLAN.md) | Tech stack, AI/ML stack, APIs, data stores, cost model, build-vs-buy |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | MVP / 6 / 12 / 24-month plans — features, team, infra, costs, risks |
+
+## System at a glance
+```
+Ingestion → AI Intelligence (Story Object) → Editorial (trust) → Video Generation → Distribution
+                                  ▲                                                   │
+                                  └──────────────── Analytics (feedback loop) ────────┘
+```
